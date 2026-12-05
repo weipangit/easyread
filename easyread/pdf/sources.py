@@ -254,6 +254,14 @@ def fetch(ref: str) -> tuple[bytes, str, dict]:
         m = re.search(r"(PMC\d+)", ref)
         if m and "ncbi.nlm.nih.gov" in low:
             return _from_s2(s2_lookup("PMCID:" + m.group(1)), m.group(1))
+        m = re.match(r"https?://github\.com/([^/]+)/([^/]+)/(?:blob|raw)/([^?#]+\.pdf)(?:[?#].*)?$", ref, re.I)
+        if m:
+            u = f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{m.group(3)}"
+            return _pdf(u), _name(u), {"url": ref}
+        m = re.match(r"(https?://huggingface\.co/[^?#]+)/blob/([^?#]+\.pdf)(?:[?#].*)?$", ref, re.I)
+        if m:
+            u = f"{m.group(1)}/resolve/{m.group(2)}"
+            return _pdf(u), _name(u), {"url": ref}
         try:
             return _from_page(ref)
         except SourceError:
