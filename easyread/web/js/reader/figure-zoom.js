@@ -2,25 +2,32 @@
 (function (PR) {
   "use strict";
   const selector = "#paper .figure-media img, .media-preview .media-image img";
+  let detail, baseWidth, baseHeight;
   let dialog, image, viewport, label, origin, scale = 1, drag, suppressClick = 0;
   function setScale(next, center) {
-    if (!image.naturalWidth) return;
+    if (!baseWidth) return;
     const old = scale;
     const x = (viewport.scrollLeft + viewport.clientWidth / 2) / old;
     const y = (viewport.scrollTop + viewport.clientHeight / 2) / old;
     scale = Math.max(.05, Math.min(4, next));
-    image.style.width = Math.round(image.naturalWidth * scale) + "px";
-    image.style.height = Math.round(image.naturalHeight * scale) + "px";
+    image.style.width = Math.round(baseWidth * scale) + "px";
+    image.style.height = Math.round(baseHeight * scale) + "px";
     label.textContent = Math.round(scale * 100) + "%";
     if (center) { viewport.scrollLeft = 0; viewport.scrollTop = 0; }
     else {
       viewport.scrollLeft = x * scale - viewport.clientWidth / 2;
       viewport.scrollTop = y * scale - viewport.clientHeight / 2;
     }
+    detail?.update();
   }
   function fit() {
-    setScale(Math.min(1, (viewport.clientWidth - 24) / image.naturalWidth,
-      (viewport.clientHeight - 24) / image.naturalHeight), true);
+    if (!image.naturalWidth) return;
+    if (!baseWidth) {
+      baseWidth = image.naturalWidth;
+      baseHeight = image.naturalHeight;
+    }
+    setScale(Math.min(1, (viewport.clientWidth - 24) / baseWidth,
+      (viewport.clientHeight - 24) / baseHeight), true);
   }
   function create() {
     dialog = document.createElement("dialog");
@@ -28,10 +35,18 @@
     dialog.setAttribute("aria-label", PR.t("查看图片"));
     dialog.innerHTML = '<div class="figure-viewer-tools"><button class="btn icon" data-zoom="out" aria-label="' + PR.t("缩小图片") + '">−</button><span class="figure-viewer-scale" aria-live="polite"></span><button class="btn icon" data-zoom="in" aria-label="' + PR.t("放大图片") + '">+</button><button class="btn sm" data-zoom="fit">' + PR.t("适合窗口") + '</button><button class="btn sm" data-zoom="actual">100%</button><span class="grow"></span><button class="btn icon" data-zoom="close" aria-label="' + PR.t("关闭") + '">×</button></div><div class="figure-viewer-scroll" tabindex="0"><div class="figure-viewer-canvas"><img alt="" draggable="false"></div></div>';
     document.body.appendChild(dialog);
+    const pin = document.createElement("button");
+    pin.className = "btn sm"; pin.textContent = PR.t("在侧栏打开");
+    dialog.querySelector('[data-zoom="close"]').before(pin);
+    pin.addEventListener("click", () => {
+      const ref = origin?.closest("[data-media-block], .blk-figure");
+      if (ref) { dialog.close(); PR.pinDockFigure(ref.dataset.mediaBlock || ref.dataset.id); }
+    });
     image = dialog.querySelector("img");
     viewport = dialog.querySelector(".figure-viewer-scroll");
     label = dialog.querySelector(".figure-viewer-scale");
-    image.onload = fit;
+    detail = PR.figureDetail?.(dialog, image, viewport);
+    image.onload = () => { if (!baseWidth && dialog.open) fit(); };
     image.onerror = () => { dialog.close(); PR.toast(PR.t("图片未能加载，请查看原页")); };
     dialog.addEventListener("close", () => { drag = null; origin?.focus({ preventScroll: true }); });
     dialog.addEventListener("click", e => {
@@ -65,6 +80,8 @@
   function open(source) {
     if (!dialog) create();
     origin = source;
+    baseWidth = baseHeight = 0;
+    detail?.start(source);
     image.alt = source.alt || PR.t("查看图片");
     image.src = source.currentSrc || source.src;
     scale = 1;
@@ -99,6 +116,7 @@
       // Reader shortcuts must not run underneath the modal; Tab stays native.
       e.stopImmediatePropagation();
       if (e.key === "Escape") { e.preventDefault(); dialog.close(); }
+      else if (e.key === " ") { e.preventDefault(); detail?.compare(true); }
       else if (["+", "=", "-", "0"].includes(e.key)) {
         e.preventDefault();
         if (e.key === "0") fit(); else setScale(scale * (e.key === "-" ? .8 : 1.25));

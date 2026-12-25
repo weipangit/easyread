@@ -16,13 +16,33 @@
     };
   };
   /* 切换显示方式：mode 和 lead / biOrder 一起改，再走 setPref 保住阅读位置 */
-  PR.setView = function (view) {
+  PR.setView = function (view, fromButton = false) {
     if (view !== "both") PR.prefs.lead = view;
     PR.setPref("mode", view === "both" ? "bi" : "zh");
+    if (fromButton && view !== "original" && document.body.classList.contains("web-inline") &&
+        !document.querySelector(".translation-dialog") && !["running","queued","confirm"].includes(S.job?.state) &&
+        !S.paper.blocks.some(b => PR.hasZh(b) || b.web_runs?.some(run => run.zh))) {
+      if (!PR.canAsk()) return PR.toast(PR.t("没有可用的翻译模型"));
+      const options = S.job?.state === "partial" ? {failed:true} : S.job?.read || S.paper.translation?.en_pages?.length ? {en:true} : {};
+      PR.startTranslation(PR.pid, options).then(started => { if (started) PR.poll(); }).catch(error => PR.toast(error.message));
+    }
   };
   PR.setBiOrder = function (first) {
     PR.prefs.biOrder = first;
     PR.setPref("mode", "bi");
+  };
+
+  // Keep the layout preference when opening the dock. Each column needs at
+  // least 18 em, plus the page gutters and the gap between the columns.
+  function roomForColumns() {
+    const dock = document.body.classList.contains("side-open") ? PR.$("#readerDock").offsetWidth + 24 : 0;
+    const available = document.documentElement.clientWidth - dock;
+    return available >= Math.max(900, 36 * PR.prefs.fs + 148);
+  }
+  PR.syncBiColumns = function () {
+    const wanted = PR.prefs.mode === "bi" && PR.prefs.biLayout === "columns" &&
+      !document.body.classList.contains("web-inline") && !document.body.classList.contains("en-only");
+    document.body.classList.toggle("bi-columns", wanted && roomForColumns());
   };
 
   const CARET = '<svg class="i sm" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>';
@@ -44,11 +64,17 @@
   document.body.append(menu);
   function renderMenu() {
     const L = PR.viewLabels();
-    menu.innerHTML = ["original", "translation"].map((k) => {
-      const on = PR.prefs.mode === "bi" && PR.prefs.biOrder === k;
-      return '<button role="menuitemradio" aria-checked="' + on + '" data-order="' + k + '">' +
-        '<span class="tick">' + (on ? PR.icon("check", "sm") : "") + "</span>" + PR.esc(PR.t("{what}在前", { what: L[k] })) + "</button>";
-    }).join("");
+    const option = (key, value, label, on) =>
+      '<button role="menuitemradio" aria-checked="' + on + '" data-' + key + '="' + value + '">' +
+      '<span class="tick">' + (on ? PR.icon("check", "sm") : "") + "</span>" + PR.esc(label) + "</button>";
+    const columns = PR.prefs.biLayout === "columns";
+    const layouts = document.body.classList.contains("web-inline") ? "" :
+      '<div role="group" aria-label="' + PR.t("双语排版") + '">' +
+      option("layout", "stacked", PR.t("上下排列"), !columns) +
+      option("layout", "columns", PR.t("左右排列"), columns) + "</div><hr>";
+    menu.innerHTML = layouts + '<div role="group" aria-label="' + PR.t("双语顺序") + '">' +
+      ["original", "translation"].map(k => option("order", k,
+        PR.t("{what}在前", { what: L[k] }), PR.prefs.biOrder === k)).join("") + "</div>";
   }
   PR.toggleOrderMenu = function (force) {
     const caret = PR.$("#bar [data-order-menu]");
@@ -57,15 +83,21 @@
       renderMenu();
       const r = caret.getBoundingClientRect();
       menu.style.top = r.bottom + 6 + "px";
-      menu.style.left = Math.max(8, Math.min(r.right - 150, innerWidth - 160)) + "px";
+      menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + "px";
     }
     menu.classList.toggle("open", open);
     if (caret) caret.setAttribute("aria-expanded", open);
   };
   menu.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-order]");
+    const b = e.target.closest("[data-order], [data-layout]");
     if (!b) return;
     PR.toggleOrderMenu(false);
+    if (b.dataset.layout) {
+      PR.prefs.biLayout = b.dataset.layout;
+      PR.setPref("mode", "bi");
+      if (b.dataset.layout === "columns" && !roomForColumns()) PR.toast(PR.t("正文较窄，空间足够时会自动左右排列"));
+      return;
+    }
     PR.setBiOrder(b.dataset.order);
   });
   document.addEventListener("mousedown", (e) => { if (!e.target.closest("#orderMenu, [data-order-menu]")) PR.toggleOrderMenu(false); });
@@ -83,19 +115,16 @@
     if (caret) {
       caret.innerHTML = CARET;
       caret.classList.toggle("on", v === "both");
-      caret.title = PR.t("双语顺序");
+      caret.title = PR.t("双语排版");
       caret.setAttribute("aria-label", caret.title);
     }
     if (menu.classList.contains("open")) renderMenu();
   }
 
-  PR.applyReadingLanguage = function () {
+  PR.prepareReadingBlocks = function (root) {
     const first = PR.originalFirst();
-    document.body.classList.toggle("original-first", first);
-    syncBar();
-    if (!S.paper) return;
     // 标题里的英文（.en-title）拆成和译文同级的一行，才能整体换先后
-    PR.$$("#paper .en-title").forEach((en) => {
+    root.querySelectorAll(".en-title").forEach((en) => {
       const zh = en.parentElement;
       const original = document.createElement(zh.tagName);
       original.className = "en heading-original";
@@ -106,13 +135,24 @@
       en.remove();
       zh.after(original);
     });
-    PR.$$("#paper .en").forEach((en) => {
+    root.querySelectorAll(".en").forEach((en) => {
       const zh = Array.from(en.parentElement.children).find((n) => n.classList.contains("zh"));
       if (!zh) return;
       zh.classList.add("paired-translation");
       if (first) { if (en.nextElementSibling !== zh) zh.before(en); }
       else if (zh.nextElementSibling !== en) zh.after(en);
     });
+  };
+
+  PR.applyReadingLanguage = function () {
+    const first = PR.originalFirst();
+    PR.syncBiColumns();
+    document.body.classList.toggle("original-first", first);
+    syncBar();
+    PR.refreshDockResource?.();
+    PR.syncInlineWeb?.();
+    if (!S.paper) return;
+    PR.prepareReadingBlocks(PR.$("#paper"));
     const title = PR.$("#paper .paper-head h1"), meta = S.paper.meta;
     const secondary = PR.$("#paper .title-en");
     if (title && secondary && meta && meta.title_zh && meta.title_en) {

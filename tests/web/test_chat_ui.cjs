@@ -29,22 +29,33 @@ async function reader(threads = [], options = {}) {
     },
   });
   nodes.set("#chatpanel", panel);
+  nodes.set("#chatSources", { querySelector: () => ({}) });
   const PR = {
     t: (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => v[k]) : s,
     state: {}, store: { mode: "server" }, pid: "test", token: "test-token", side: null,
     $: selector => nodes.get(selector) || null,
-    on(name, fn) { events.set(name, fn); }, openSide(side) { this.side = side; }, readingBlock: () => null, blockById: {}, myNotes: () => [],
+    on(name, fn) { events.set(name, fn); }, openSide(side) { this.side = side; },
+    dockVisible(side) { return this.side === side; }, closeDockTab() { this.side = null; },
+    readingBlock: () => null, blockById: {}, myNotes: () => [],
     api: async () => ({ threads: structuredClone(threads), models: [{ id: "m", label: "Model" }, { id: "m2", label: "Other model" }], default: "m" }),
     confirm: async opts => { confirmations.push(opts); return true; },
     nowIso: () => "2026-01-01T00:00:00Z", shortTime: () => "today", autosize() {}, imageUrl: name => "/p/test/" + name,
     esc: text => String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), icon: () => "", logo: () => "", md: text => text, mdBlocks: text => text,
     throttle: fn => fn, debounce: fn => fn, usageChip: () => "", usagePop: () => "", toast() {},
   };
-  if (options.markup) vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/js/common/markup.js"), "utf8"), {
-    window: { PR }, katex: require("../../easyread/web/vendor/katex/katex.min.js"),
+  // Input behavior is exercised with the real editor in the browser regression.
+  PR.createChatComposer = st => ({
+    read: () => nodes.get("#chatInput")?.value ?? st.draft,
+    write(value) { st.draft = value; if (nodes.has("#chatInput")) nodes.get("#chatInput").value = value; },
+    mount() { nodes.get("#chatInput").value = st.draft; }, focus() {},
   });
+  if (options.markup) {
+    const ctx = { window: { PR }, URL, katex: require("../../easyread/web/vendor/katex/katex.min.js") };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/vendor/markdown-it.js"), "utf8"), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../easyread/web/js/common/markup.js"), "utf8"), ctx);
+  }
   vm.runInNewContext(source("chat-effort"), { window: { PR } });
-  vm.runInNewContext(source("chat-images") + "\n" + source("chat-documents") + "\n" + source("chat"), {
+  vm.runInNewContext(source("chat-answer-styles") + "\n" + source("chat-images") + "\n" + source("chat-documents") + "\n" + source("chat-sources") + "\n" + source("chat-references") + "\n" + source("chat"), {
     window: { PR, addEventListener() {} },
     document: { addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); } },
     navigator: { clipboard: { async writeText(text) { copied.push(text); } } },
@@ -88,12 +99,51 @@ async function reader(threads = [], options = {}) {
     await click("style-pick", null, null, { s: value });          // 选一档
   };
   return { PR, panel, nodes, requests, copied, confirmations, dispatch, click, selectThread, setStyle,
-    drop: files => panelEvents.get("drop")({ dataTransfer: { files }, preventDefault() {} }),
+    drop: files => panelEvents.get("drop")({ dataTransfer: { files }, preventDefault() {}, stopPropagation() {} }),
     choose: files => panelEvents.get("change")({ target: { id: "chatFileInput", files } }),
     finishImages: () => pendingReads.splice(0).forEach(done => done()),
     paste: files => { let prevented = false; return Promise.resolve(panelEvents.get("paste")({ target: { id: "chatInput" }, clipboardData: { items: files.map(file => ({ kind: "file", type: file.type, getAsFile: () => file })) }, preventDefault: () => { prevented = true; } })).then(() => prevented); },
     emit: async name => { await events.get(name)(); await settled(); }, finish: () => finish() };
 }
+
+test("answer quote chips preserve drafts, deduplicate, and mix with paper references", async () => {
+  const r = await reader();
+  const quote = "回答中的公式 $e^x$。";
+  r.nodes.get("#chatInput").value = "为什么？";
+  r.PR.chatQuote(quote); r.PR.chatQuote(quote);
+  r.PR.chatQuote("另一条回答");
+  assert.equal((r.panel.innerHTML.match(/class="chip-ctx"/g) || []).length, 2);
+  assert.equal(r.nodes.get("#chatInput").value, "为什么？");
+  await r.click("unref", null, null, { i: "1" });
+  r.PR.blockById.p1 = { type: "para" };
+  r.PR.chatAsk({ anchor: "p1", quote: "论文正文" });
+  await settled();
+  assert.equal((r.panel.innerHTML.match(/class="chip-ctx"/g) || []).length, 2);
+  const sending = r.click("send"); await settled();
+  assert.equal(r.requests[0].text, "为什么？\n\n引用 AI 回答：\n\n> " + quote);
+  assert.deepEqual(r.requests[0].refs, [{ anchor: "p1", quote: "论文正文" }]);
+  assert.equal(r.requests[0].anchor, "p1");
+  assert.equal(r.requests[0].context_scope, "selection");
+  r.finish(); await sending;
+  assert.doesNotMatch(r.panel.innerHTML, /class="chip-ctx"/);
+});
+
+test("failed sends retain answer quote chips without putting them into the draft or duplicating retries", async () => {
+  const r = await reader([], { failFirst: true });
+  r.nodes.get("#chatInput").value = "继续解释";
+  r.PR.chatQuote("原回答 $x_i$。");
+  await r.click("send");
+  assert.equal(r.nodes.get("#chatInput").value, "继续解释");
+  assert.match(r.panel.innerHTML, /class="chip-ctx"/);
+  assert.deepEqual(r.requests[0].refs, []);
+  assert.equal(r.requests[0].context_scope, "paper");
+  const retry = r.click("send"); await settled();
+  assert.equal(r.requests[1].text, r.requests[0].text);
+  r.finish(); await retry;
+  r.PR.chatQuote("下一条回答");
+  await r.click("new");
+  assert.doesNotMatch(r.panel.innerHTML, /class="chip-ctx"/);
+});
 
 test("dropped documents reach the request and a new thread clears picked attachments", async () => {
   const r = await reader();
@@ -116,15 +166,15 @@ test("the answer-style button opens a menu and every mode reaches the request", 
   for (const [value, label] of modes) {
     await r.setStyle(value);
     assert.equal(r.nodes.get("#chatAnswerStyle").value, value);
-    assert.ok(r.panel.innerHTML.includes(">" + label + "</button>"), "按钮上应显示 " + label);
+    assert.ok(r.panel.innerHTML.includes("<span>" + label + "</span>"), "按钮上应显示 " + label);
   }
   // 菜单里三档都在，选中的那档打勾
   await r.click("style");
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "standard");
   for (const [value, label] of modes) {
-    assert.ok(r.panel.innerHTML.includes('data-c="style-pick" data-s="' + value + '"'), "菜单里应有 " + label);
+    assert.ok(r.panel.innerHTML.includes('data-s="' + value + '"'), "菜单里应有 " + label);
   }
-  assert.ok(/class="ch-pill( on)?" data-c="style" data-style="standard"/.test(r.panel.innerHTML));
+  assert.ok(r.panel.innerHTML.includes('aria-pressed="true" data-s="standard"'));
   await r.setStyle("xray");
   r.nodes.get("#chatInput").value = "这个设计为什么长这样";
   const sending = r.click("send");
@@ -151,7 +201,7 @@ test("STE selection reaches the request, stays fixed during streaming, and copie
   assert.equal(r.nodes.get("#chatAnswerStyle").value, "ste100");
   assert.equal(r.nodes.get("#chatAnswerStyle").disabled, false);
   assert.ok(r.panel.innerHTML.includes('class="cm-style">简明回答</span>'));
-  assert.ok(r.panel.innerHTML.includes('class="ch-pill on"'));
+  assert.match(r.panel.innerHTML, /<button class="[^"]*\bon\b[^"]*" data-c="style" data-style="ste100"/);
   assert.ok(!r.panel.innerHTML.includes("英文在前"));
   assert.ok(r.panel.innerHTML.includes(answer));
   await r.click("copy", { dataset: { id: "answer" } });
@@ -322,7 +372,6 @@ test("pending image reads cannot enter a new or different conversation", async (
 
 test("clipboard images preview, can be removed, and travel with an image-only question", async () => {
   const r = await reader();
-  assert.ok(r.panel.innerHTML.includes("输入问题，或粘贴截图…"));
   assert.ok(!r.panel.innerHTML.includes('class="ch-images"'));
   assert.equal(await r.paste([pastedImage]), true);
   assert.ok(r.panel.innerHTML.includes(pastedImage.data));
@@ -342,7 +391,7 @@ test("paste validation retains text and failed sends retain images until a new c
   assert.equal(await r.paste([]), false, "plain text stays with the browser");
   await r.paste(Array(5).fill(pastedImage));
   assert.ok(r.panel.innerHTML.includes('role="alert"'));
-  assert.ok(r.panel.innerHTML.includes("最多粘贴 4 张"));
+  assert.ok(r.panel.innerHTML.includes("最多添加 4 张"));
   assert.equal(r.nodes.get("#chatInput").value, "Keep this question");
   await r.paste([{ ...pastedImage, type: "image/svg+xml" }]);
   assert.ok(r.panel.innerHTML.includes("仅支持 PNG"));

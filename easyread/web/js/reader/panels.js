@@ -5,7 +5,7 @@
   const body = document.body;
 
   /* ---------- 偏好 ---------- */
-  const DEF = Object.assign({ theme: "auto", mode: "zh", lead: "translation", biOrder: "translation" }, PR.TYPE_DEFAULTS);
+  const DEF = Object.assign({ theme: "auto", mode: "zh", lead: "translation", biOrder: "translation", biLayout: "stacked" }, PR.TYPE_DEFAULTS);
   /* 1.3.1 测试版存过 readingLanguage（zh / en），换成 lead；传进来的是存下的原样，还没合默认值 */
   PR.migratePrefs = function (p) {
     if (p.lead == null && p.readingLanguage != null) p.lead = p.readingLanguage === "en" ? "original" : "translation";
@@ -14,6 +14,7 @@
     return p;
   };
   PR.prefs = Object.assign({}, DEF, PR.migratePrefs(PR.ls.get("easyread-prefs", {})));
+  PR.prefs.dockSide = PR.savedDockSide(PR.prefs);
   PR.persistReaderPrefs = function () {
     const p = PR.prefs;
     PR.ls.set("easyread-prefs", Object.assign(PR.migratePrefs(PR.ls.get("easyread-prefs", {})), p));
@@ -25,56 +26,94 @@
     root.style.setProperty("--lh", p.lh);
     root.style.setProperty("--measure", p.measure + "em");
     PR.applyTheme(p.theme);
+    PR.applyReadingFont(p, root);
     body.classList.toggle("font-sans", p.font === "sans");
     body.classList.toggle("mode-bi", p.mode === "bi");
     body.classList.toggle("no-margin", !p.margin);
+    body.classList.toggle("dock-left", p.dockSide === "left");
     if (PR.applyReadingLanguage) PR.applyReadingLanguage();
     PR.persistReaderPrefs();
   };
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => PR.applyPrefs());
   const relayout = PR.debounce(() => { PR.fitWide(); PR.renderMargin(); PR.syncPage && PR.syncPage(true); }, 60);
+  // Offscreen blocks are laid out lazily. Recheck the anchor after a column
+  // change as their heights settle, until the reader scrolls again.
+  PR.restoreReadingAnchor = function (node, before, wasColumns) {
+    if (!node) return;
+    if (wasColumns !== body.classList.contains("bi-columns")) PR.centerOn(node, true, before);
+    else window.scrollBy(0, (PR.webRect?.(node) || node.getBoundingClientRect()).top - before);
+  };
   PR.setPref = function (k, v, quiet) {
+    const wasColumns = body.classList.contains("bi-columns");
     const anchor = PR.readingBlock && PR.readingBlock();
-    const node = anchor && document.getElementById("b-" + anchor);
-    const before = node ? node.getBoundingClientRect().top : 0;
+    const node = anchor && (PR.webBlockHost?.(anchor) || document.getElementById("b-" + anchor));
+    const before = node ? (PR.webRect?.(node) || node.getBoundingClientRect()).top : 0;
     PR.prefs[k] = v;
     PR.applyPrefs();
-    if (node) window.scrollBy(0, node.getBoundingClientRect().top - before);  // 调字号时阅读位置不跳
+    PR.restoreReadingAnchor(node, before, wasColumns);
     if (!quiet) PR.renderSettings();
     else syncSettings();
     relayout();
   };
-  PR.bumpFont = (d) => { PR.setPref("fs", Math.min(28, Math.max(13, PR.prefs.fs + d)), true); PR.toast(PR.t("字号 {n} px", { n: PR.prefs.fs }), null, 900); };
+  PR.bumpFont = (d) => { PR.setPref("fs", PR.clampFontSize(PR.prefs.fs + d), true); PR.toast(PR.t("字号 {n} px", { n: PR.prefs.fs }), null, 900); };
 
   function segHtml(key, opts) {
     return '<div class="seg">' + opts.map(([v, label]) => '<button data-p="' + key + '" data-v="' + v + '" class="' + (String(PR.prefs[key]) === String(v) ? "on" : "") + '">' + label + "</button>").join("") + "</div>";
   }
-  function slider(key, label, min, max, step, unit) {
-    return '<div class="row slider"><span>' + label + '</span><input type="range" data-r="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + PR.prefs[key] + '"><b data-rv="' + key + '">' + PR.prefs[key] + unit + "</b></div>";
+  function slider(key, label, unit) {
+    return PR.typeSlider(key, label, unit, PR.prefs[key], PR.typeRanges[key]);
   }
   PR.renderSettings = function () {
     PR.$("#settings").innerHTML =
       '<div class="row view-row-narrow">' + PR.viewSegHtml(true) + "</div>" +
-      slider("fs", PR.t("字号"), 13, 28, 1, " px") + slider("measure", PR.t("版心"), 26, 50, 1, PR.t(" 字")) + slider("lh", PR.t("行距"), 1.5, 2.4, 0.05, "") +
-      '<div class="row"><span>' + PR.t("字体") + "</span>" + segHtml("font", [["serif", PR.t("宋体")], ["sans", PR.t("黑体")]]) + "</div>" +
+      slider("fs", PR.t("字号"), " px") + slider("measure", PR.t("版心"), PR.t(" 字")) + slider("lh", PR.t("行距"), "") +
+      '<div class="row"><span>' + PR.t("字体") + "</span>" + PR.readingFontField(PR.prefs) + "</div>" +
       '<div class="row"><span>' + PR.t("边注") + "</span>" + segHtml("margin", [[true, PR.t("显示")], [false, PR.t("收起")]]) + "</div>" +
+      '<div class="row dock-position"><span>' + PR.t("侧栏位置") + "</span>" + segHtml("dockSide", [["left", PR.t("左侧")], ["right", PR.t("右侧")]]) + "</div>" +
       '<div class="row hintrow"><button class="linkish" data-reset-type>' + PR.t("恢复默认") + '</button><span class="grow"></span>' +
       (PR.store.mode === "server" ? '<button class="linkish" data-open-settings="reading">' + PR.t("更多设置…") + "</button>" : "") + "</div>";
   };
   function syncSettings() {
-    PR.$$("#settings [data-r]").forEach((r) => { r.value = PR.prefs[r.dataset.r]; });
-    PR.$$("#settings [data-rv]").forEach((b) => { const k = b.dataset.rv; b.textContent = PR.prefs[k] + ({ fs: " px", measure: PR.t(" 字") }[k] || ""); });
+    for (const slider of PR.$$("#settings [data-r]")) {
+      const row = slider.parentElement;
+      slider.value = PR.prefs[slider.dataset.r];
+      row.querySelector("[data-rv]").value = slider.value;
+      row.querySelector('[data-step="-1"]').disabled = slider.valueAsNumber <= Number(slider.min);
+      row.querySelector('[data-step="1"]').disabled = slider.valueAsNumber >= Number(slider.max);
+    }
   }
   PR.$("#settings").addEventListener("input", (e) => {
-    const r = e.target.closest("[data-r]");
-    if (r) PR.setPref(r.dataset.r, +r.value, true);
+    if (e.target.matches("[data-r]")) e.target.parentElement.querySelector("[data-rv]").value = e.target.value;
+  });
+  PR.$("#settings").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("[data-rv]")) {
+      e.preventDefault(); e.target.blur();
+    }
+  });
+  PR.$("#settings").addEventListener("change", (e) => {
+    if (e.target.matches("[data-r], [data-rv]")) {
+      const slider = e.target.closest(".type-slider").querySelector("[data-r]");
+      if (!Number.isFinite(e.target.valueAsNumber)) return syncSettings();
+      slider.value = e.target.value;
+      return PR.setPref(slider.dataset.r, slider.valueAsNumber, true);
+    }
+    if (e.target.matches(".reading-font") && e.detail) {
+      PR.prefs.customFont = e.detail.customFont;
+      PR.setPref("font", e.detail.font, true);
+    }
   });
   PR.$("#settings").addEventListener("click", (e) => {
+    const step = e.target.closest("[data-step]");
+    if (step) {
+      const slider = step.parentElement.querySelector("[data-r]");
+      slider.stepUp(Number(step.dataset.step));
+      return PR.setPref(slider.dataset.r, slider.valueAsNumber, true);
+    }
     const os = e.target.closest("[data-open-settings]");
     if (os) { PR.$("#settings").classList.remove("open"); return PR.openSettings(os.dataset.openSettings); }
     if (e.target.closest("[data-reset-type]")) return PR.resetAllType();
     const view = e.target.closest("[data-view]");
-    if (view) return PR.setView(view.dataset.view);
+    if (view) return PR.setView(view.dataset.view, true);
     const order = e.target.closest("[data-order]");
     if (order) return PR.setBiOrder(order.dataset.order);
     const b = e.target.closest("[data-p]");
@@ -102,35 +141,24 @@
     PR.$("#bar .save-state").before(pill);
   };
   PR.$('[data-act="drawer"]').innerHTML = PR.icon("menu");
-  PR.$('[data-act="pages"]').innerHTML = PR.icon("page", "sm") + "<span>PDF</span>";
-  PR.$('[data-act="pages"]').addEventListener("mouseenter", () => PR.preloadPage && PR.preloadPage());  // 鼠标移过去就开始加载
-  PR.$('[data-act="notes"]').innerHTML = PR.icon("note", "sm") + "<span>" + PR.t("笔记") + "</span>";
-  PR.$('[data-act="chat"]').innerHTML = PR.icon("sparkle", "sm") + "<span>" + PR.t("问 AI") + "</span>";
-  /* 设置里关掉的功能：顶栏按钮也藏起来 */
+  PR.$('[data-act="dock"]').innerHTML = PR.icon("page", "sm") + "<span>" + PR.t("侧栏") + "</span>";
   PR.applyFeatures = function () {
-    const set = (sel, on) => { const el = PR.$(sel); if (el) el.style.display = on ? "" : "none"; };
-    set('[data-act="pages"]', PR.feature("pages"));
-    set('[data-act="chat"]', PR.feature("chat") && PR.chatView());
-    if (!PR.feature("pages") && PR.side === "pages") PR.openSide(null);
-    if (!PR.feature("chat") && PR.side === "chat") PR.openSide(null);
+    PR.syncDockFeatures?.();
   };
   PR.on("ui-changed", () => { PR.applyFeatures(); PR.hideBlockbar && PR.hideBlockbar(); PR.renderMargin && PR.renderMargin(); });
   PR.$("#bar").addEventListener("click", (e) => {
     const v = e.target.closest("[data-view]");
-    if (v) return PR.setView(v.dataset.view);
+    if (v) return PR.setView(v.dataset.view, true);
     if (e.target.closest("[data-order-menu]")) return PR.toggleOrderMenu();
     const a = e.target.closest("[data-act]");
     if (!a) return;
     const act = a.dataset.act;
     if (act === "drawer") PR.toggleDrawer();
-    if (act === "pages") PR.togglePages();
-    if (act === "notes") PR.toggleNotesPanel();
-    if (act === "chat") PR.toggleChat();
+    if (act === "dock") PR.toggleDock();
     if (act === "settings") { PR.renderSettings(); PR.$("#settings").classList.toggle("open"); }
-    if (act === "about") PR.toggleDrawer(true, "about");
   });
   document.addEventListener("mousedown", (e) => {
-    if (!e.target.closest("#settings, [data-act=settings]")) PR.$("#settings").classList.remove("open");
+    if (!e.target.closest("#settings, .reading-font-list, [data-act=settings]")) PR.$("#settings").classList.remove("open");
     if (!e.target.closest("#popover, a.cite, a.xref, mark.hl, .stale-tag, #blockbar")) PR.hidePopover();
   });
   PR.on("status", ({ s, text }) => {
@@ -197,15 +225,22 @@
   function tocHtml() {
     const counts = countByHeading();
     const cur = PR.currentHeading && PR.currentHeading();
-    let html = '<nav class="toc">', app = false;
+    let html = '<nav class="toc outline">', app = false;
     for (const h of PR.headings) {
       if (h.appendix && !app) { html += '<div class="group">' + PR.t("附录") + "</div>"; app = true; }
-      html += '<a href="#b-' + h.id + '" data-go="' + h.id + '" class="' + "l" + h.level + (cur === h.id ? " on" : "") + '">' +
-        (counts[h.id] ? '<span class="cnt">' + counts[h.id] + "</span>" : "") + '<span class="n">' + PR.esc(h.num || "") + "</span>" + PR.esc(PR.plain(PR.textFor(h.id) || h.zh)) + "</a>";
+      const num = String(h.num || "").trim();
+      const numbered = /^(?:\d+|[A-Z])(?:\.\d+)+\.?$/.test(num);
+      const level = Math.min(6, Math.max(Number(h.level) || 1, numbered ? num.replace(/\.$/, "").split(".").length : 1));
+      const id = PR.esc(h.id);
+      html += '<a href="#b-' + id + '" data-go="' + id + '" class="l' + level + '"' +
+        (cur === h.id ? ' aria-current="location"' : '') + '>' +
+        (num ? '<span class="n">' + PR.esc(num) + '</span>' : '') +
+        '<span class="outline-title">' + PR.esc(PR.plain(PR.textFor(h.id) || h.zh)) + '</span>' +
+        (counts[h.id] ? '<span class="cnt">' + counts[h.id] + '</span>' : '') + '</a>';
     }
     const done = new Set((S.paper.translation || {}).done_pages || []);
     const miss = ((S.paper.meta || {}).pages || []).filter((p) => !done.has(p.n));
-    if (miss.length) html += '<div class="group">' + ((S.job || {}).read || (S.paper.translation || {}).en_pages?.length ? PR.t("还没整理的页") : PR.t("未译的页")) + '</div>' + miss.map((p) => '<a href="#orig-' + p.n + '" data-go-orig="' + p.n + '" class="l1"><span class="n"></span>' + PR.t("原文第 {n} 页", { n: p.n }) + "</a>").join("");
+    if (miss.length) html += '<div class="group">' + ((S.job || {}).read || (S.paper.translation || {}).en_pages?.length ? PR.t("还没整理的页") : PR.t("未译的页")) + '</div>' + miss.map((p) => '<a href="#orig-' + p.n + '" data-go-orig="' + p.n + '" class="l1">' + PR.t("原文第 {n} 页", { n: p.n }) + "</a>").join("");
     return html + "</nav>";
   }
   function termsHtml() {
@@ -226,7 +261,9 @@
     return '<div class="about"><h3>' + (en ? PR.t("英文原文") : PR.t("译文")) + "</h3><p>" + (en ? PR.t("{done} / {n} 页，其中 {en} 页没有翻译。", { done, n: (m.pages || []).length, en }) : PR.t("{done} / {n} 页。", { done, n: (m.pages || []).length })) + PR.esc(tr.note || "") + "</p>" +
       "<h3>" + PR.t("保存") + "</h3><p>" + status + "</p>" + (PR.store.pending ? "<p>" + PR.t("还有 {n} 条修改在等待写入。", { n: PR.store.pending }) + "</p>" : "") +
       '<div class="row">' + (pdf ? '<a class="btn sm line" href="' + pdf + '" target="_blank" rel="noopener">' + PR.t("打开原 PDF") + "</a>" : "") +
-      '<button class="btn sm line" data-x="md">' + PR.t("导出笔记…") + "</button>" + (PR.store.mode === "static" && !S.demo ? '<button class="btn sm line" data-x="ops">' + PR.t("导出我的修改") + "</button>" : "") + "</div>" +
+      '<button class="btn sm line" data-x="md">' + PR.t("导出笔记…") + "</button>" +
+      (PR.store.mode === "server" ? '<button class="btn sm line" data-x="epub">' + PR.t("导出 EPUB（电纸书）") + "</button>" : "") +
+      (PR.store.mode === "static" && !S.demo ? '<button class="btn sm line" data-x="ops">' + PR.t("导出我的修改") + "</button>" : "") + "</div>" +
       "<h3>" + PR.t("怎么用") + "</h3><p>" + PR.t("点一下段落，上方出现操作条：笔记、提问、问 AI、原文、改译文、原页。右键段落是完整菜单。选中文字可以用四种颜色划线、写笔记、提问；打开问 AI 时，选中的文字可以直接拖进输入框，一次引用多段。双击一段直接改译文。") + "</p>" +
       "<h3>" + PR.t("快捷键") + "</h3>" + (PR.keysOn
         ? '<div class="keyrows">' + PR.KEY_ACTIONS.filter(([id, , , , need]) => PR.keymap[id] && (!need || PR.feature(need))).map(([id, label]) => "<kbd>" + PR.esc(PR.keyOf(id)) + "</kbd><span>" + label + "</span>").join("") +
@@ -251,7 +288,12 @@
       return;
     }
     const x = e.target.closest("[data-x]");
-    if (x) x.dataset.x === "keys" ? PR.openSettings("keys") : x.dataset.x === "md" ? PR.openExport() : PR.download(x.dataset.x);
+    if (x) {
+      if (x.dataset.x === "keys") PR.openSettings("keys");
+      else if (x.dataset.x === "md") PR.openExport();
+      else if (x.dataset.x === "epub") { PR.toast(PR.t("正在打包…")); location.href = "/api/p/" + PR.pid + "/export?format=epub"; }
+      else PR.download(x.dataset.x);
+    }
   });
 
   PR.download = function (kind) {
@@ -278,7 +320,7 @@
     pop.classList.toggle("wide", !!(opts && opts.wide));
     pop.innerHTML = html;
     pop.classList.add("open");
-    const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    const r = (PR.webRect?.(anchor) || anchor.getBoundingClientRect()), w = pop.offsetWidth, h = pop.offsetHeight;
     const x = Math.min(innerWidth - w - 10, Math.max(10, r.left + r.width / 2 - w / 2));
     let y = r.bottom + 8;
     if (y + h > innerHeight - 10) y = r.top - h - 8;

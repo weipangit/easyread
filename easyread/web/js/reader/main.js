@@ -4,6 +4,8 @@
   const S = PR.state;
   const body = document.body;
   PR.on("settings-saved", state => {
+    S.figure_provider = state.cfg.figure_images?.provider;
+    S.figure_text_enabled = state.cfg.translate_figure_text !== false;
     const enabled = state.cfg.figure_images?.enabled === true;
     if (S.figure_images_enabled !== enabled) {
       S.figure_images_enabled = enabled;
@@ -15,8 +17,7 @@
 
   /* 当前阅读的块：视口上部 30% 那条线穿过的块 */
   PR.readingLine = () => innerHeight * 0.3;
-  PR.readingBlock = function () {
-    const line = PR.readingLine();
+  PR.readingBlock = function (line = PR.readingLine()) {
     let best = null;
     for (const el of PR.$$("#paper > .blk, #paper > .paper-head")) {
       if (el.getBoundingClientRect().top <= line) best = el; else break;
@@ -43,7 +44,6 @@
       lastBlock = id;
       const h = PR.blockById[PR.currentHeading()];
       PR.$(".bar-section").textContent = h ? (h.num ? h.num + " " : "") + PR.plain(PR.textFor(h.id) || h.zh) : "";
-      PR.syncPage(false);
     }
     PR.saveProgress();
   }, 120);
@@ -159,13 +159,27 @@
     PR.$(".bar-title").innerHTML = PR.titleHtml(m.short_zh || m.title_zh || m.title_en || "");
     PR.ls.get("pr-seen-" + PR.paperKey, (S.discussion.entries || []).map((e) => e.id)).forEach((id) => seen.add(id));
     PR.ls.set("pr-seen-" + PR.paperKey, Array.from(seen));
-    PR.renderPaper();
+    if (m.source_type === "web" && window.frameElement?.classList.contains("live-covered")) {
+      // 先准备本地阅读状态和翻译开关，等标签页需要显示批注正文时再构建阅读视图。
+      await new Promise(resolve => { PR.resumeDeferredReader = resolve; });
+      delete PR.resumeDeferredReader;
+    }
+    PR.renderPaper(true);
     PR.citationNav.setup();
+    PR.$('[data-act="dock"]').disabled = false;
     PR.setupDemo();  // 署名要放在论文标题下面，得等正文渲染出来
     PR.applyMarks();
     PR.renderMargin();
     PR.renderJobState();
     onScroll();
+    PR.syncPage(false);
+    let followFrame = 0;
+    window.addEventListener("scroll", () => {
+      if (!followFrame && PR.dockVisible("pages")) followFrame = requestAnimationFrame(() => {
+        followFrame = 0;
+        PR.syncPage(false);
+      });
+    }, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", PR.debounce(() => { PR.fitWide(); PR.renderMargin(); }, 150));
     if (document.fonts) document.fonts.ready.then(() => { PR.fitWide(null, true); PR.layoutMargin(); });
@@ -177,6 +191,8 @@
       PR.layoutMargin();
     }, 80)).observe(PR.$("#paper"));
     PR.startPolling();
+    const paperNoteRequested = new URLSearchParams(location.search).get("panel") === "paper-note";
+    if (paperNoteRequested) PR.openPaperNote();
 
     let hashId = location.hash.slice(1);
     try { hashId = decodeURIComponent(hashId); } catch (_) { /* Keep literal malformed hashes. */ }
@@ -190,7 +206,7 @@
       Promise.all([document.fonts ? document.fonts.ready : null, new Promise((r) => setTimeout(r, 900))])
         .then(() => PR.jumpTo(id, { noBack: true, instant: true, noFlash: true }));
     } else if (!PR.restoreProgress()) {
-      if (!PR.ls.get("easyread-hint-seen", false)) {
+      if (!paperNoteRequested && !PR.ls.get("easyread-hint-seen", false) && m.source_type !== "web") {
         PR.ls.set("easyread-hint-seen", true);
         const touch = matchMedia("(pointer: coarse)").matches;  // 手机上没有右键和键盘
         const tip = S.demo ? PR.t("在线演示：点段落、选中文字试试划线和笔记；顶栏“问 AI”里有一段真实的 AI 对话。")

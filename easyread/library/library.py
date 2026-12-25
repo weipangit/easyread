@@ -1,6 +1,7 @@
 """文献库：一个目录里放多篇论文，每篇一个子目录（目录名就是 id，取 PDF 的 SHA-256 前 12 位）。"""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -9,12 +10,14 @@ import shutil
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urldefrag, urlparse
 
 from ..pdf import sources
 from ..translate import page_check
 from ..app.i18n import tr
 from ..app.log import log
 from .store import SCHEMA, DataReadError, Workspace, dir_lock, empty_discussion, empty_reader, now_iso, read_json, write_json_atomic
+from .passage_search import PassageIndex
 
 
 TITLES_FILE = "titles.txt"  # 库根目录的标题清单，打开文献库时自动更新
@@ -26,6 +29,7 @@ def sha256_bytes(data: bytes) -> str:
 
 class Library:
     def __init__(self, root: Path):
+        self.passage_index = PassageIndex()
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
@@ -57,15 +61,22 @@ class Library:
         notes = [n for n in reader.get("notes", {}).values() if not n.get("deleted")]
         replied = {e.get("reply_to") for e in disc.get("entries", []) if e.get("reply_to")}
         abstract = next((b.get("zh") or b.get("en") for b in paper.get("blocks", []) if b.get("role") == "abstract"), "") or meta.get("abstract_en", "")
+        thumb = "pages/page-001.webp"
+        if meta.get("source_type") == "web":
+            from ..weblog.cover import COVER
+            thumb = COVER
         return {
-            "id": ws.id,
+            "id": ws.id, "source_type": meta.get("source_type", "pdf"),
+            "display_title": meta.get("display_title", ""),
             "title_zh": meta.get("title_zh", ""), "title_en": meta.get("title_en", ""), "short_zh": meta.get("short_zh", ""), "target": meta.get("target", ""),
             "authors": meta.get("authors", ""), "affiliation": meta.get("affiliation", ""),
             "year": meta.get("year") or _year(meta.get("date", "")), "date": meta.get("date", ""),
             "venue": meta.get("venue", ""), "arxiv": meta.get("arxiv", ""), "url": _link(meta), "doi": meta.get("doi", ""),
             "pages": meta.get("page_count", 0), "done_pages": len(tr.get("done_pages", [])), "en_pages": len(tr.get("en_pages", [])),
+            "pending_boundaries": len(tr.get("boundary_pending", [])),
             "todo": _todo(meta.get("page_count", 0), tr),
             "abstract": abstract,
+            "ai_indexed": item.get("ai_indexed", True), "category_review": item.get("category_review") or {},
             "meta_override": item.get("meta_override") or {},
             "tags": item.get("tags", []), "status": item.get("status", "unread"), "starred": bool(item.get("starred")),
             "added": item.get("added", ""), "last_opened": item.get("last_opened", ""),
@@ -75,8 +86,8 @@ class Library:
             "open_questions": len([n for n in notes if n.get("kind") == "question" and n["id"] not in replied]),
             "discussions": len(disc.get("entries", [])),
             "has_paper_note": bool((reader.get("paper_note") or {}).get("body")),
-            "job": {k: job.get(k) for k in ("type", "state", "message", "done", "total", "updated", "error", "failed", "scope", "read", "model", "target", "pages", "cap_check", "page_cap", "usage", "usage_total")} if job else None,
-            "thumb": f"/p/{ws.id}/pages/page-001.webp" if (ws.root / "pages" / "page-001.webp").exists() else "",
+            "job": {k: job.get(k) for k in ("type", "state", "message", "done", "total", "updated", "error", "failed", "boundary_failed", "scope", "read", "model", "target", "pages", "cap_check", "page_cap", "usage", "usage_total")} if job else None,
+            "thumb": f"/p/{ws.id}/{thumb}" if (ws.root / thumb).exists() else "",
         }
 
     def list(self) -> list[dict]:
@@ -109,20 +120,20 @@ class Library:
             log.exception("写 %s 失败", TITLES_FILE)
 
     # ---------- 导入 ----------
-    def create_from_pdf(self, data: bytes, filename: str, meta: dict | None = None) -> tuple[Workspace, bool]:
+    def create_from_pdf(self, data: bytes, filename: str, meta: dict | None = None, *, keep_filename: bool = False) -> tuple[Workspace, bool]:
         """建目录、落 PDF 和空数据文件。渲染原页、抽文字放到后台任务里做。返回 (目录, 是否新建)。"""
         if not data.startswith(b"%PDF"):
             raise ValueError(tr("不是 PDF 文件"))
         digest = sha256_bytes(data)
-        return self._create_pdf(digest, filename, meta, data=data)
+        return self._create_pdf(digest, filename, meta, data=data, keep_filename=keep_filename)
 
-    def import_pdf_path(self, source: str | Path, meta: dict | None = None, *, link: bool = False) -> tuple[Workspace, bool]:
+    def import_pdf_path(self, source: str | Path, meta: dict | None = None, *, link: bool = False, keep_filename: bool = False) -> tuple[Workspace, bool]:
         """Import a local PDF. Duplicate imports never change existing storage."""
         if not link:
             source = Path(source).expanduser()
-            return self.create_from_pdf(source.read_bytes(), source.name, meta)
+            return self.create_from_pdf(source.read_bytes(), source.name, meta, keep_filename=keep_filename)
         source, digest = self._linked_pdf(source)
-        return self._create_pdf(digest, source.name, meta, linked=source)
+        return self._create_pdf(digest, source.name, meta, linked=source, keep_filename=keep_filename)
 
     def _linked_pdf(self, source: str | Path) -> tuple[Path, str]:
         if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", str(source)):
@@ -133,7 +144,7 @@ class Library:
         if not path.is_file():
             raise ValueError(tr("PDF 不存在或不可读：{path}", path=str(path)))
         try:
-            return path, _pdf_digest(path)
+            return path, pdf_digest(path)
         except OSError:
             raise ValueError(tr("PDF 不存在或不可读：{path}", path=str(path))) from None
 
@@ -151,7 +162,7 @@ class Library:
             copied = ws.root / "source.pdf"
             if copied.is_symlink():
                 raise ValueError(tr("只支持转换文献库中的普通 PDF 副本"))
-            if copied.exists() and (not copied.is_file() or _pdf_digest(copied) != digest):
+            if copied.exists() and (not copied.is_file() or pdf_digest(copied) != digest):
                 raise ValueError(tr("PDF 内容不同，不能转换为链接"))
             if copied.exists() and not remove_copy:
                 raise ValueError(tr("转换为链接需要明确允许删除文献库中的 PDF 副本"))
@@ -163,30 +174,95 @@ class Library:
         return ws
 
     def _create_pdf(self, digest: str, filename: str, meta: dict | None, *, data: bytes | None = None,
-                    linked: Path | None = None) -> tuple[Workspace, bool]:
+                    linked: Path | None = None, keep_filename: bool = False) -> tuple[Workspace, bool]:
         pid = digest[:12]
         ws = Workspace(self.root / pid)
-        if (ws.root / "paper.json").exists():
+        if ws.paper_path.exists():
             return ws, False
+        with dir_lock(self.root, name=f".import-{pid}.lock"):
+            if ws.paper_path.exists():
+                return ws, False
+            ws.root.mkdir(parents=True, exist_ok=True)
+            if linked is None:
+                (ws.root / "source.pdf").write_bytes(data)
+            base_meta = {"title_zh": "", "title_en": "", "authors": "", "source": filename, "source_sha256": digest, "pdf": "source.pdf"}
+            base_meta.update(meta or {})
+            base_meta.update(source_sha256=digest, pdf="source.pdf")
+            base_meta.pop("source_pdf_path", None)
+            if linked is not None:
+                base_meta["source_pdf_path"] = str(linked)
+            if not base_meta.get("title_en"):
+                base_meta["title_en"] = _pdf_title(linked or ws.root / "source.pdf") or Path(filename).stem
+            write_json_atomic(ws.discussion_path, empty_discussion())
+            write_json_atomic(ws.reader_path, empty_reader())
+            item = {"added": now_iso(), "tags": [], "status": "unread", "starred": False}
+            if keep_filename:
+                item["meta_override"] = {"display_title": Path(filename).name}
+            write_json_atomic(ws.item_path, item)
+            # The workspace becomes visible only after its original and user data exist.
+            write_json_atomic(ws.paper_path, {
+                "schema": SCHEMA, "meta": base_meta,
+                "translation": {"scope": "未开始", "done_pages": [], "note": ""},  # i18n-ok 存进 paper.json
+                "glossary": [], "references": [], "blocks": [],
+            })
+        return ws, True
+
+    def import_reference(self, ref: str, kind: str = "auto") -> tuple[Workspace, bool]:
+        """Keep scholarly/PDF resolution; fall back to a frozen web article for ordinary URLs."""
+        from ..weblog import snapshot
+        ref = (ref or "").strip().strip("<>")
+        if kind not in ("auto", "web", "pdf", "interactive"):
+            raise ValueError("Unknown import type")
+        canonical = urldefrag(ref)[0]
+        digest = sha256_bytes(("web:" + canonical).encode())
+        if kind != "pdf":
+            existing = self.ws(digest[:12])
+            if existing and existing.load("paper").get("meta", {}).get("source_type") == "web":
+                return existing, False
+        if kind not in ("web", "interactive"):
+            try:
+                data, name, meta = self.fetch(ref)
+                return self.create_from_pdf(data, name, meta)
+            except sources.SourceError:
+                parsed = urlparse(ref)
+                scholarly = parsed.hostname in ("arxiv.org", "www.arxiv.org", "doi.org", "openreview.net", "aclanthology.org")
+                if kind == "pdf" or parsed.scheme not in ("http", "https") or scholarly or parsed.path.lower().endswith(".pdf"):
+                    raise
+        ws = self.ws(digest[:12])
+        if ws:
+            return ws, False
+        html, meta, blocks = (snapshot.fetch(canonical, interactive=True) if kind == "interactive"
+                              else snapshot.fetch(canonical))
+        ws = Workspace(self.root / digest[:12])
         ws.root.mkdir(parents=True, exist_ok=True)
-        if linked is None:
-            (ws.root / "source.pdf").write_bytes(data)
-        base_meta = {"title_zh": "", "title_en": "", "authors": "", "source": filename, "source_sha256": digest, "pdf": "source.pdf"}
-        base_meta.update(meta or {})
-        base_meta.update(source_sha256=digest, pdf="source.pdf")
-        base_meta.pop("source_pdf_path", None)
-        if linked is not None:
-            base_meta["source_pdf_path"] = str(linked)
-        if not base_meta.get("title_en"):
-            base_meta["title_en"] = _pdf_title(linked or ws.root / "source.pdf") or Path(filename).stem
-        write_json_atomic(ws.paper_path, {
-            "schema": SCHEMA, "meta": base_meta,
-            "translation": {"scope": "未开始", "done_pages": [], "note": ""},  # i18n-ok 存进 paper.json
-            "glossary": [], "references": [], "blocks": [],
-        })
-        write_json_atomic(ws.discussion_path, empty_discussion())
-        write_json_atomic(ws.reader_path, empty_reader())
-        write_json_atomic(ws.item_path, {"added": now_iso(), "tags": [], "status": "unread", "starred": False})
+        with dir_lock(ws.root):
+            if ws.paper_path.exists():
+                return ws, False
+            (ws.root / "source.html").write_text(html, encoding="utf-8")
+            # Reader figures use the same local image routes and offline-export machinery as PDFs.
+            for block in blocks:
+                src = block.get("src", "")
+                if src.startswith("data:image/") and ";base64," in src:
+                    header, payload = src.split(",", 1)
+                    ext = {"image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}.get(header[5:].split(";")[0], ".img")
+                    relative = "figures/" + block["id"] + ext
+                    (ws.root / "figures").mkdir(exist_ok=True)
+                    (ws.root / relative).write_bytes(base64.b64decode(payload))
+                    block["src"] = relative
+            meta["source_sha256"] = digest
+            write_json_atomic(ws.discussion_path, empty_discussion())
+            write_json_atomic(ws.reader_path, empty_reader())
+            write_json_atomic(ws.item_path, {"added": now_iso(), "tags": [], "status": "unread", "starred": False})
+            paper = {
+                "schema": SCHEMA, "meta": meta, "blocks": blocks, "glossary": [], "references": [],
+                "translation": {"done_pages": list(range(1, meta["page_count"] + 1)),
+                                "en_pages": list(range(1, meta["page_count"] + 1)), "gaps_checked": True}}
+            write_json_atomic(ws.paper_path, paper)
+        from ..weblog.cover import ensure
+        try:
+            ensure(ws, paper)
+        except (OSError, ValueError):
+            log.exception("生成网页封面失败 %s", ws.id)
         return ws, True
 
     def fetch(self, ref: str) -> tuple[bytes, str, dict]:
@@ -247,7 +323,7 @@ def _pdf_title(path: Path) -> str:
         return ""
 
 
-def _pdf_digest(path: Path) -> str:
+def pdf_digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         header = stream.read(4)

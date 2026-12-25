@@ -19,6 +19,7 @@ from .caption_extent import extend_captioned as _extend_captioned
 from .text_regions import locate_prose
 from .render_limits import render_page
 from ..library.store import Workspace, write_json_atomic
+from ..library.block_text import MARKDOWN_LINK, source_texts
 
 # PDFium is not thread-safe, even when threads open separate documents.
 # Keep native handles and their cleanup inside the same process-wide lock.
@@ -130,7 +131,7 @@ def crop(root: Path, page: int, box: list[float], out_name: str, scale: float = 
 
 _MATH = re.compile(r"\$[^$]*\$")
 _ALNUM = re.compile(r"[a-z0-9]")
-LOCATE_VERSION = "10"  # 正文保存跨栏、跨页的多个实测区域；旧论文打开时重算一次。
+LOCATE_VERSION = "11"  # Recompute crops for figures made of numbered lines of PDF text.
 
 
 def _norm(s: str) -> str:
@@ -184,18 +185,9 @@ def _boxes(chars, idx, a: int, b: int) -> list[list[float]]:
     return boxes
 
 
-_MD_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\([^)\s]*\)")
-
-
 def block_english(block: dict) -> str:
     """The block's original text as printed: link targets ([words](#tab:3), [words](https://…)) are not on the page."""
-    if block.get("type") == "list":
-        text = " ".join(it.get("en", "") for it in block.get("items", []))
-    elif block.get("type") in ("table", "figure"):
-        text = block.get("caption_en", "")
-    else:
-        text = block.get("en", "")
-    return _MD_LINK.sub(lambda m: m.group(1), text or "")
+    return " ".join(MARKDOWN_LINK.sub(lambda m: m.group(1), text) for text in source_texts(block))
 
 
 def locate(root: Path) -> dict:
@@ -260,7 +252,7 @@ def _locate(root: Path) -> dict:
         else:
             if manual:
                 layout[bid] = manual
-    _extend_captioned(paper.get("blocks", []), layout, root)
+    _extend_captioned(paper.get("blocks", []), layout, root, stream)
     _clamp_overlaps(layout)
     ids = float_order.order(paper.get("blocks", []), layout)
     if ids:  # 图表挪回原页位置；公式的估算框按块顺序算，要在这之后

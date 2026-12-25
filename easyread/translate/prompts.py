@@ -15,6 +15,7 @@ MATH_RULES = r"""- 行内数学一律写成 $TeX$（KaTeX 能渲染的 LaTeX）�
 - 代码围栏、行内代码、路径和网址保持原样，不为其中的符号添加数学定界符；普通金额的美元符号写成 \$。输出前逐项检查公式是否有定界符、是否成对，JSON 中的 TeX 反斜杠必须写两个。"""
 
 TABLE_NOTES = """
+- 表格第一列的行标签若有清楚可见的父子缩进，在子项标签前保留缩进（每层两个普通空格），如 "Sorting"、"  By Price"。只按原页或抽取文字中可辨认的缩进记录；同一格内的换行不另算子项，数字对齐用 align。
 - 表下的 Note、Notes、注、显著性说明等属于表注。逐条保留为紧随 table 的独立 para 块，role 用 table_note，保留原标签；不要放进 head、rows 或 references，也不要当页脚省略。"""
 
 RULES = """翻译要求：
@@ -29,7 +30,8 @@ RULES = """翻译要求：
 - 参考文献列表不翻译：输出一个 references 块，条目放进 references 数组（text 是原文）。id 是这条的引用键：编号式列表写编号（"13"）；作者-年份式写作者的姓和年份，用连字符连起来，一两位作者写全部的姓，三位及以上只写第一作者的姓，姓里的空格去掉，年份带原文的 a/b 后缀，例如 Jimenez-2024、Chen-Jiang-2025、Chen-2026a、DaSilva-2025、Anthropic-2025；字母标签式写标签（JYW+24）。
 - 作者-年份式、字母标签式的文献引用写成链接 [文字](#cite:键)，键和参考文献条目的 id 同一个写法；en 照原文的字，译文按译法写字，键不变。例如 Jimenez et al. (2024) → [Jimenez et al. (2024)](#cite:Jimenez-2024)、[Jimenez 等人（2024）](#cite:Jimenez-2024)；括号里有几条就各写一个链接，方括号留在链接外：[[Jimenez et al., 2024](#cite:Jimenez-2024), [Chen and Jiang, 2025](#cite:Chen-Jiang-2025)]。材料里指向参考文献的 [文字](#) 也这样补上键；一处引用被拆成几个 [文字](#)（作者和年份分开链）时合成一个链接。英文原文里已有的 #cite 链接，译文照样写。编号式引用照旧写 [13]，不写链接。
 - 脚注与参考文献独立：文献引用使用 [13]，脚注标记使用 [^13]（13 换成原编号；符号脚注照原符号写，如 [^*]、[^†]），en/zh 两边保持一致，不要混用。材料里程序已按 PDF 标出的 [^…] 照录在原位。脚注内容单独输出 para 块，加 "role":"footnote","num":"13"（符号脚注写 "num":"*" 这样的原符号），page 填脚注所在页；块的 en/zh 只放脚注正文，不重复编号。脚注不得放入 references 数组，也不能当页脚丢弃。同号文献与脚注可以同时存在；不确定时保留原标记，不猜。标题、作者、单位里不写脚注标记。
-- 代码和伪代码用 para 块，en/zh 中用 Markdown 代码围栏包住代码，保留缩进、换行、标识符和字符串；只翻译题注及自然语言注释。题注放在围栏外，不要输出 code 或 listing 类型，不要在代码里插句子分界 ‖。原文给它编了号（Listing 3、Algorithm 1）时，这块加 "role":"listing" 或 "role":"algorithm" 和 "num":"3"。
+- 题注标为 Fig. 或 Figure 的代码示例也要按图保留：输出带原图编号和题注的 figure 块，按图块规则处理裁剪框。
+- 其余代码和伪代码用 para 块，en/zh 中用 Markdown 代码围栏包住代码，用空格和换行还原原页缩进，保留标识符和字符串；只翻译题注及自然语言注释。题注放在围栏外，不要输出 code 或 listing 类型，不要在代码里插句子分界 ‖。原文给它编了号（Listing 3、Algorithm 1）时，这块加 "role":"listing" 或 "role":"algorithm"，num 填对应编号。
 - 看不清的地方写“此处识别不清，请核对原文第 N 页”，不要猜。
 - 页眉、页脚、页码、arXiv 侧边水印不要输出。"""
 
@@ -149,6 +151,8 @@ def _context(ws: Workspace, pages: list[int], new_blocks: bool = True, skip_head
         lines.append("已有的章节：" + " / ".join(heads))
     if not new_blocks:
         return "\n".join(lines)
+    lines.append("分页处保留原页上的章节标题及其位置。标题前的续句和独立段落都要保留一次；"
+                 "标题在页底时，下一页的正文和列表仍按原来的类型输出。")
     if len(pages) > 1:
         lines.append("本批相邻两页之间，如果页首接着上一页同一自然段，按原文段落合成一个 para，page 填起始页。"
                      "续文只出现一次；新段落、列表、图表和脚注仍各自成块。")
@@ -157,9 +161,9 @@ def _context(ws: Workspace, pages: list[int], new_blocks: bool = True, skip_head
         lines.append("已用过的块 id（不要重复）：" + ", ".join(ids[-60:]))
     if skip_head:
         p = pages[0]
-        lines.append(f"第 {p - 1} 页由另一批负责（同时在译，或者稍后重试），从第 {p - 1} 页跨到第 {p} 页的那一段由它补完整。"
-                     f"所以第 {p} 页开头如果是接着上一页没写完的句子（不是新段落或新标题的开头），这半段不要输出，"
-                     f"从第 {p} 页第一个新段落、标题、公式或图表开始。")
+        lines.append(f"第 {p - 1} 页由另一批负责。若第 {p} 页开头续写上一页没说完的一句话，只跳过这句话剩下的部分。"
+                     "从下一句立即继续，即使还在同一自然段。若上一页的句子已经结束，本页从第一句开始。"
+                     "页首的独立正文、标题、图表和脚注仍归本页。看不清句界时保留有疑问的原文及对应内容。")
         return "\n".join(lines)
     # 只看紧挨着的前两页：再往前的段落不可能续到本批（分段并行时更早的页可能是别的段译的）
     # 脚注不算：模型常把脚注排在页的最后一块，拿它当“上一段”会让下一批误把页首正文当续文跳过
@@ -177,10 +181,9 @@ def _context(ws: Workspace, pages: list[int], new_blocks: bool = True, skip_head
             lines.append(f"上一页最后是{'公式' if last.get('type') == 'math' else '图表'}（{last['id']}）。本批第一页开头如果是接在它后面的文字"
                          "（比如公式后的 where …，或者公式前那句话的后半句），要译出来：单独成一段，紧接公式的加 \"cont\": true。")
         elif last is not prev or prev.get("type") != "para" or tail.endswith(_ENDS) or end.endswith("$$"):
-            lines.append("如果本批第一页开头是这一段的续文，不要再输出这段续文。")
-        else:  # 上一批没能把这段补完（下一页开头的抽取文字里常先排着表格、公式），续文得由这批译
-            lines.append("这一段在上一批停在了半句，没有补完。本批第一页开头接着这段的续文要译出来：单独成一段并加 \"cont\": true，"
-                         "从续文的第一个词开始，不要重复上一批已经译了的部分。")
+            lines.append("对照上面已保存的原文结尾，只跳过确实已经输出的跨页句。后面的新句即使在同一自然段也要输出。")
+        else:
+            lines.append("上一批停在了半句。请把上一批还没输出的续文单独成句保留，后面的新句从本页开始。程序会把续文接回上一批末句。")
     return "\n".join(lines)
 
 
@@ -212,9 +215,9 @@ def peek_note(engine: str, pages: list[int], peek: list[int]) -> str:
     for n in peek:
         img = f"Read 看 extract/page-{n:03d}.jpg" if engine == "claude" else f"看附上的第 {n} 页原页图"
         if n > pages[-1]:
-            out.append(f"另外用 {img} 的开头：只用来把本批最后一段补完整（那段可能接着写到第 {n} 页，页首也可能先排着表格或图），第 {n} 页其余内容不要输出。")
+            out.append(f"另外用 {img} 的开头：如果本批末句没说完，找到第 {n} 页的续文（可能在图表之后），只补到这一句的句末。下一句归下一批，即使仍在同一段。")
         else:
-            out.append(f"另外用 {img} 的末尾：只用来判断第 {pages[0]} 页开头哪些是第 {n} 页那段的续文，第 {n} 页的内容不要输出。")
+            out.append(f"另外用 {img} 的末尾判断第 {pages[0]} 页是否从半句开始。若是，从下一句开始输出；若上一页已断句，从本页第一句开始。")
     return "\n" + "\n".join(out) if out else ""
 
 
@@ -222,7 +225,7 @@ def translate(ws: Workspace, pages: list[int], engine: str, next_head: str, skip
     """front：分段并行时每段第一批的前文参考（见 front_context）。"""
     look = ""
     if next_head:
-        look = ("\n===== 下一页开头（只用来把本批最后一段补完整，其余不要翻译）=====\n" + next_head)
+        look = ("\n===== 下一页开头（本批末句没说完就只译到那一句结束。后面的新句即使在同一段也归下一批）=====\n" + next_head)
     see = ""
     if engine == "claude":
         imgs = "、".join(f"extract/page-{n:03d}.jpg" for n in pages)

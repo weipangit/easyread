@@ -12,6 +12,17 @@ from ..app.i18n import tr
 def post(app, ws, parts: list[str], body: dict):
     """返回要回给页面的 JSON；不认识的 action 返回 None。"""
     action = parts[4]
+    if action == "match-category":
+        from ..chat.category_match import analyze
+        return analyze(ws, body)
+    if action in ("suggest-categories", "review-categories"):
+        from ..chat import category_suggestions
+        if action == "suggest-categories":
+            return category_suggestions.suggest(app.lib, ws)
+        return category_suggestions.resolve(ws, body)
+    if action == "translate-visible":
+        from ..weblog.translation import translate_visible
+        return translate_visible(ws, body)
     if action == "translate-selection":
         from ..translate.selection import translate
         return translate(ws, body)
@@ -42,7 +53,12 @@ def post(app, ws, parts: list[str], body: dict):
         res["versions"] = ws.versions()
         return res
     if action == "item":
-        return ws.patch_item(body)
+        before = set((ws.load("item") or {}).get("tags") or [])
+        res = ws.patch_item(body)
+        added = set(res.get("tags") or []) - before
+        if added and getattr(app, "folder_watch", None):
+            app.folder_watch.maybe_translate_joined(ws, added)
+        return res
     if action == "translate":
         return translate_api.enqueue(app.jobs, ws, body)
     if action == "figure-images":

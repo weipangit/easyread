@@ -4,15 +4,14 @@
 (function (PR) {
   "use strict";
 
-  /* 阅读页排版的默认值（Aa 面板和设置 → 阅读共用；主题单独存） */
-  PR.TYPE_DEFAULTS = { fs: 21, measure: 35, lh: 1.9, font: "serif", margin: true };  // 只管排版；显示方式（mode / lead）不在这里，恢复默认不碰它
-
   /* [id, 名字, 默认开关, 说明] */
   PR.FEATURES = [
-    ["chat", PR.t("问 AI"), true, PR.t("阅读页右侧边读边问；段落操作条、选中文字、笔记卡片上的“问 AI”")],
+    ["category_suggestions", PR.t("翻译后建议分类"), false, PR.t("每篇额外调用一次模型，确认建议后才加入分类")],
+    ["chat", PR.t("问 AI"), true, PR.t("在阅读页点「侧栏」→「+」→「问 AI」。也可以从段落、选中文字或笔记卡片提问。")],
     ["edit", PR.t("改译文"), true, PR.t("段落操作条里的“改译文”（也可以双击段落）")],
     ["en", PR.t("展开英文原文"), true, PR.t("段落操作条里的“原文”")],
     ["pages", PR.t("原页面板"), true, PR.t("右上角“原页”，对照 PDF 原页")],
+    ["interactiveWeb", PR.t("交互阅读"), true, PR.t("在桌面阅读器打开在线网页并显示译文")],
     ["retranslate", PR.t("让模型重译一段"), false, PR.t("会花 token，容易误点，默认关；开了之后在段落的“⋯”菜单里")],
   ];
   /* [id, 名字, 默认键, 分组, 依赖的功能] */

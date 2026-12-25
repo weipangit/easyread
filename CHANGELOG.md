@@ -1,5 +1,102 @@
 # 更新记录
 
+## v1.5.4（2026-12-22）
+
+### 双语阅读与论文笔记
+
+- **双语可以左右对照。** 点「双语」旁的下拉箭头，选「左右排列」，再选原文或译文放在左边。两栏按段落对齐，一起滚动。打开侧栏或调大字号后，空间不足时会暂时上下排列，空间足够后自动恢复。默认仍为上下排列。[#222](https://github.com/Edwardxlai/easyread/issues/222) · [PR #241](https://github.com/Edwardxlai/easyread/pull/241)
+- **写论文笔记时可以随时切换编辑方式。** 在阅读页按 M，选择「论文笔记」。用「直接编辑」排版，或切到「Markdown 源码」修改同一份笔记，两边的字号、行距和宽度保持一致。编辑区下方会显示自动保存状态。配置好问答模型后，空白笔记可以让 AI 起草，点「插入草稿」才会追加到笔记末尾。[#238](https://github.com/Edwardxlai/easyread/issues/238) · [PR #243](https://github.com/Edwardxlai/easyread/pull/243)
+- **核对引用后回到原句。** 点引用跳到参考文献后，用鼠标侧键、浏览器后退或左下角的返回按钮，就能回到刚才点的引用编号。前进可以再看那条文献。前进和后退沿用目录跳转的滚动效果，系统开启「减少动态效果」时直接定位。感谢 @Eazed-Yu 的贡献。[#233](https://github.com/Edwardxlai/easyread/issues/233) · [PR #234](https://github.com/Edwardxlai/easyread/pull/234)
+- **精简阅读页右键菜单。** 右键图片或表格就能复制、保存。右键正文或图注，在「复制」里选择译文、英文原文或段落链接，在「笔记」里写笔记或记下问题。双语模式下隐藏重复的「原文」入口。
+
+### 放大插图，核对原图
+
+- **放大看清坐标轴和图例。** 点击正文或侧栏的插图，放大时会从 PDF 重新渲染原图。图注和图片分在两页时，按实际截图所在页放大。有译图时，按住空格就能看原图，松开回到译图，倍率和位置保持不变。感谢 @cstkn 的贡献。[PR #237](https://github.com/Edwardxlai/easyread/pull/237)
+- **右键就能翻译一张图。** 点「翻译图片」，EasyRead 优先在原图中替换文字，提取不到完整标签或译文放不下时才用 AI 生图。无需选择方式，也无需开启整篇译图。图片下方不再显示操作按钮，已有译图和偏好保留
+
+### 修复与 Linux 安装
+
+- **修复问 AI 换行时的叠字。** 按 Shift + Enter 换行后，输入提示不再盖住首行文字。感谢 @cstkn 的修复。[PR #236](https://github.com/Edwardxlai/easyread/pull/236)
+
+- **换电脑后保留已生成的译图。** 修复网盘同步只改变 PDF 修改时间就导致译图失效的问题。原图和译图文件已同步、论文内容和截图位置未变时，补图会沿用已有译图，避免重复生成。[#242](https://github.com/Edwardxlai/easyread/issues/242)
+- **Debian 和 Ubuntu 支持用 `.deb` 安装。** 下载发行页的 `.deb` 文件即可用系统软件安装器安装，升级时下载新版安装包。AppImage 继续支持应用内更新。感谢 @guankaiqi 的贡献。[PR #228](https://github.com/Edwardxlai/easyread/pull/228)
+
+## v1.5.3（2026-12-12）
+
+### 阅读、问答与导出
+
+- **导出 EPUB 电子书。** 在文献库的「导出与引用」或阅读页的「说明」里选择「导出 EPUB（电纸书）」，可以带走译文、原文、图表、划线、批注和论文笔记。公式随书保存为矢量图，无法转换的公式保留原始写法。[#193](https://github.com/Edwardxlai/easyread/issues/193)
+- **在问 AI 时编辑公式、引用回答。** 粘贴 LaTeX 后直接看到排版，点击公式修改源码。选中回答的一部分，点「引用并追问」即可带着这段话继续聊。复制正文时保留公式，复制回答成功后按钮会短暂显示勾号和「复制成功」。感谢 @cstkn 贡献公式编辑和引用追问。[PR #221](https://github.com/Edwardxlai/easyread/pull/221)
+- **互动文章翻译后仍可操作。** 桌面版可以从受支持的 Hugging Face Spaces 分享链接导入正文，在「网页排版」里切换原文、译文和双语，继续操作图表和表单。改善 Windows 打开长篇互动文章时的卡顿。感谢 @TWwWT1 的贡献。[PR #196](https://github.com/Edwardxlai/easyread/pull/196)
+- **公式引用跳转。** 点击 AI 回答里的公式编号会定位到正文，侧栏不再多开空白标签。感谢 @cstkn 的贡献。[PR #214](https://github.com/Edwardxlai/easyread/pull/214)
+
+### 文献库与界面
+
+- **分类支持两级整理。** 侧栏统一显示分类，用图标区分普通分类和关联本机文件夹的分类。关联文件夹时可同步一级子目录，论文详情里可以直接添加或移除分类。较窄的窗口也能保留侧栏，并修复下拉框双箭头和文字偏移。[#210](https://github.com/Edwardxlai/easyread/issues/210) · [PR #211](https://github.com/Edwardxlai/easyread/pull/211) · [PR #213](https://github.com/Edwardxlai/easyread/pull/213)
+- **精简导入弹窗。** 选好 PDF 或链接后就能选择处理方式和模型。页码范围、原文件名、补充要求和中文 PDF 收在「更多选项」里。[PR #209](https://github.com/Edwardxlai/easyread/pull/209)
+- **新增韩文界面。** 顶栏语言菜单可直接切换简体中文、繁体中文、英语和韩语。感谢 @OResearcher 的贡献。[#217](https://github.com/Edwardxlai/easyread/issues/217) · [PR #218](https://github.com/Edwardxlai/easyread/pull/218)
+
+### 翻译与桌面版修复
+
+- **Windows 并行翻译。** 修复同时保存进度时因临时文件重名导致的写入失败。感谢 @mccalpink 的贡献。[#220](https://github.com/Edwardxlai/easyread/issues/220) · [PR #225](https://github.com/Edwardxlai/easyread/pull/225)
+- **插图截取与参考文献补译。** 单栏插图自动截图会避开上方横跨两栏的标题和作者。先只读原文再补译时，如果参考文献条目已随上一页保存，纯参考文献续页可以正常完成。[#216](https://github.com/Edwardxlai/easyread/issues/216) · [#219](https://github.com/Edwardxlai/easyread/issues/219) · [PR #226](https://github.com/Edwardxlai/easyread/pull/226)
+- **数据目录与更新检查。** Windows 安装版优先使用指定的 `EASYREAD_HOME`，跳过旧目录自动迁移。检查更新时，GitHub API 不可用会改查官方发布页的版本号。[#215](https://github.com/Edwardxlai/easyread/issues/215) · [#224](https://github.com/Edwardxlai/easyread/issues/224) · [PR #226](https://github.com/Edwardxlai/easyread/pull/226)
+
+## v1.5.2（2026-12-04）
+
+- **文献库统一用文件夹整理论文。** 原有分类和项目文件夹现在都能在侧栏「文件夹」里找到。「全部」「在读」等阅读筛选仍在上方。点 ＋ 新建文件夹，拖动可以调整顺序，把论文拖进去即可归档。
+- **文件夹可以关联本机目录，并单独开启自动翻译。** 在新建或设置弹窗里选择本机目录，EasyRead 会收录其中的 PDF。开启「加入后自动翻译」后，新加入的未译论文会自动开始翻译。取消关联会保留已入库的论文和笔记。
+- **导入链接自动识别。** 在同一个输入框粘贴论文或博客链接、arXiv 编号、DOI 或论文标题即可导入。右上角可直接关闭弹窗，整文件夹导入、Zotero 迁移和原文件名选项收在「更多选项」里。
+- **跨页漏句只补一句。** 分批翻译 PDF 时，上一批译完跨页的句子，下一批从下一句开始。两边的正文先保存。补译遇到额度限制，恢复后可点「只补跨页句」继续。
+- **减少跨页漏译误报。** 修复编号标题、页眉页脚和表格等排版让完整译文被误判为漏译的问题。遇到难以判断的版面，会保留译文并提示核对原文。感谢 @cstkn 的贡献。[PR #203](https://github.com/Edwardxlai/easyread/pull/203)
+- **翻译失败时能看到具体页码。** 文献库按失败原因分别列出受影响的页码，重试时只处理未完成的部分。
+
+## v1.5.1（2026-11-30）
+
+### 文献库与导入
+
+- **从参考文献入库**。在文末点「加入文献库」，选择「仅入库」或「入库并翻译」。EasyRead 会从条目中的论文链接、DOI 或 arXiv 编号查找 PDF，只有引文时按标题查找。找不到开放 PDF 时，可补链接或选择本地文件。点文末编号可回到正文引用处。
+- **项目文件夹和自动导入**。在侧栏点「添加项目文件夹」，即可按本机目录浏览论文。EasyRead 运行时会收录目录及子目录里的 PDF。同一篇论文可属于多个项目，共用笔记和进度，保留原有分类。在「导入整个文件夹」中也可开启自动导入，沿用子目录分类，空目录也可监听。[#174](https://github.com/Edwardxlai/easyread/issues/174) · [PR #179](https://github.com/Edwardxlai/easyread/pull/179) · [PR #183](https://github.com/Edwardxlai/easyread/pull/183) · @lllleolin-max
+- **按相似论文归类**。在「智能分类」中选一篇论文，可填写筛选要求，按标题和摘要查找库内相似论文。在「最近查找」中勾选结果，可采用模型推荐的分类、改选已有分类，或点「＋ 新建分类…」命名，再与主论文一起归入。[#176](https://github.com/Edwardxlai/easyread/issues/176) · [PR #189](https://github.com/Edwardxlai/easyread/pull/189) · @lllleolin-max
+- **分类建议和右键菜单**。在「设置 → 阅读」开启「翻译后建议分类」，回到文献库可逐篇修改、确认或跳过建议。已有论文可从详情的「⋯ → 加入分类… → AI 建议分类」获取建议。右键菜单首层保留阅读、归类、星标和置顶，导出、阅读状态及回收站放在「更多」。[PR #183](https://github.com/Edwardxlai/easyread/pull/183)
+- **网页文章导入**。粘贴 Hugging Face Spaces 分享链接即可导入内嵌的静态文章，并保留分享地址。导入网页中的公式可以正常显示，导出离线 HTML 后也能保留划线。[PR #199](https://github.com/Edwardxlai/easyread/pull/199)（采纳自 [PR #196](https://github.com/Edwardxlai/easyread/pull/196)）· [PR #172](https://github.com/Edwardxlai/easyread/pull/172) · @TWwWT1
+
+### 阅读与问 AI
+
+- **PDF 与译文对照**。开启侧栏 PDF 的「跟随」后，滚动任意一侧，两侧都会高亮正在读的段落。从译文往下读时，PDF 会随段内进度滚动。整段放得下时，高亮框保持在面板中部；原文段落较长时，优先显示正在读的位置。[#180](https://github.com/Edwardxlai/easyread/issues/180)
+- **侧栏位置、字号和缩放**。点阅读页顶栏的「Aa」可把侧栏切到左侧或右侧，也可按名称搜索本机字体。论文页的字号、版心和行距，以及文献库的缩放比例，都可以用滑杆两侧的加减按钮微调，也可直接输入数值。拖动滑杆时松手才应用。桌面版用 Ctrl（macOS 用 ⌘）配合 `+`、`-`、`0` 放大、缩小或恢复整个窗口。[#186](https://github.com/Edwardxlai/easyread/issues/186) · [#188](https://github.com/Edwardxlai/easyread/issues/188) · [PR #177](https://github.com/Edwardxlai/easyread/pull/177) · @Excelius-Wang
+- **复制和保存图表**。在正文或侧栏右键点图片，可复制图片或保存为 PNG。右键点表格，可复制到电子表格或保存为 TSV。[#188](https://github.com/Edwardxlai/easyread/issues/188)
+- **跨论文提问**。从「侧栏 → + → 问 AI」打开对话，在「参考范围」中勾选整类或单篇论文。点回答中的编号可跳到对应论文的引用段落。用 Codex 向单篇论文提问时，它也可回查本机提取的论文原文。[#195](https://github.com/Edwardxlai/easyread/issues/195) · [PR #183](https://github.com/Edwardxlai/easyread/pull/183) · [PR #198](https://github.com/Edwardxlai/easyread/pull/198) · @Primer-Fan
+- **问 AI 回答模板**。在提问框旁切换「标准回答」「简明回答」「精读」或个人模板。「标准回答」会直接回答简单问题，讨论方法或实验时结合论文证据展开。在「模板管理」中可查看内置模板的回答要求，从副本或空白模板开始编写，保存后可跨论文复用。[#171](https://github.com/Edwardxlai/easyread/issues/171)
+
+### 翻译与修复
+
+- **跨页漏译和重复**。两批译文衔接时会对照 PDF 检查页首句子，发现漏译或重复会让相应批次重译。页底标题遗漏、下一页列表被并入标题时也会重试。[#184](https://github.com/Edwardxlai/easyread/issues/184)
+- **公式跳转和笔记排版**。「微分方程 (5.23) 和 (5.24)」这样的并列引用可分别预览和跳转。问 AI 和笔记也能正确显示 Markdown 嵌套列表和分隔线。[#187](https://github.com/Edwardxlai/easyread/issues/187) · [PR #178](https://github.com/Edwardxlai/easyread/pull/178) · @Excelius-Wang
+- **Codex 模型列表**。模型设置显示当前 Codex CLI 版本，「重新检测」会重新读取它的模型目录，配置的默认型号也可单独选定。
+- **离线导出**。论文标题含 `\pi` 等 LaTeX 命令时，也能导出完整及手机版 HTML。[#191](https://github.com/Edwardxlai/easyread/issues/191) · [PR #194](https://github.com/Edwardxlai/easyread/pull/194)
+- **本地服务**。扩大连接队列，减少同时加载多个页面资源时的等待。[PR #170](https://github.com/Edwardxlai/easyread/pull/170) · @toxayu
+
+## v1.5.0（2026-11-16）
+
+### 阅读与导入
+
+- **PDF 和笔记可以左右并排**。侧栏可拉到覆盖整个阅读区。把笔记标签拖到 PDF 右边，或从「+」选「左右分栏」，即可左看原页、右写笔记。也可上下分栏，或将正文图片留在侧栏对照。[#158](https://github.com/Edwardxlai/easyread/issues/158)
+- **全库问 AI**。用自己的话描述想找的内容，从回答中的编号直接跳回相应论文段落。检索覆盖本机已整理的原文和译文，结果显示本次发给模型的段数和可用的 token 用量。[#160](https://github.com/Edwardxlai/easyread/issues/160)
+- **按选段或整篇论文问 AI**。选中文字提问时，随问题附上引用段落和相邻内容。从侧栏直接提问时，仍参考整篇论文，长文按段节选。PDF、文本和图片可以从同一个附件入口添加。
+- **按原文件名整理 PDF**。单篇、多选或整文件夹导入时，可勾选「用原文件名作为文献库标题」。按标题排序即可依次看到 01、02、03 等编号，论文自身的书目标题另行保留。[#161](https://github.com/Edwardxlai/easyread/issues/161)
+- **模型与翻译设置**。在同一份模型列表中分别指定翻译和问 AI 的默认模型。图中文字可选择保留原文、只生成文字译文，或同时生成文字译文和译图。
+- **阅读排版**。阅读页和全局设置使用相同的字号、行距和每行字数选项，可直接输入字号，也可一键恢复默认排版。
+- **长论文打开与续读**。打开长论文时优先显示开头或上次读到的段落，再补齐其余正文。Windows 桌面版启动时可直接加载随安装包提供的后端文件。
+- **桌面主题跟随系统**。选用「跟随系统」后，系统切换深浅色时，已打开的论文标签页和文献库会一起切换。[PR #157](https://github.com/Edwardxlai/easyread/pull/157) · @mvanhorn
+- **伪代码排版**。检查模型输出中直接显示的 LaTeX 命令，例如算法里的 `\textbf` 和 `\quad`，发现后要求模型重新整理对应内容。[#159](https://github.com/Edwardxlai/easyread/issues/159)
+- **OpenCode 与部署**。翻译和问 AI 时，EasyRead 会为 OpenCode 会话指定标题，省去自动命名的模型调用。部署时可用 `EASYREAD_TARGET` 指定默认译文语言，例如 `zh-Hant`，用户已保存的语言设置优先。[PR #166](https://github.com/Edwardxlai/easyread/pull/166) · @moon-jam · [PR #165](https://github.com/Edwardxlai/easyread/pull/165) · @toxayu
+
+- **网页和博客导入**。粘贴文章链接即可保存网页快照，按原网页排版或 EasyRead 排版阅读，切换原文与译文，在段落上划线、记笔记，也可导出离线 HTML。[PR #162](https://github.com/Edwardxlai/easyread/pull/162) · @wyifei26
+- **找回带图号的代码示例**。补上被当作普通文字漏掉的代码图。在 MASFuzzer 论文第 3 页，Fig. 1 可以从 PDF 原页完整截取。[#159](https://github.com/Edwardxlai/easyread/issues/159)
+- **保留表格行的层级**。首列行标签有可辨认的缩进时，译文正文和表格预览保留父项、子项的缩进关系。[#145](https://github.com/Edwardxlai/easyread/issues/145)
+- **单页翻译超限后分步重试**。首次翻译一页就遇到模型输出上限时，先整理原文，再单独翻译。分步后仍超限，会提示调整服务商的输出上限或更换模型。[#168](https://github.com/Edwardxlai/easyread/issues/168)
+
 ## v1.4.7（2026-11-07）
 
 - **引用论文导航与导入**。从参考文献打开库里的论文，或通过 DOI、arXiv、链接、本地 PDF 导入被引论文。引用树显示库内已识别的引用关系，跨论文跳转后可以逐层返回原来的阅读位置。[PR #131](https://github.com/Edwardxlai/easyread/pull/131) · @wangwu-30

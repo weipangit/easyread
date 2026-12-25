@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import os
+from threading import RLock
 from pathlib import Path
 
 from ..chat.chat_models import DEFAULT_CHAT
@@ -27,7 +28,7 @@ DEFAULTS = {
     "port": 8765,
     "engine": "claude",          # claude | codex | codebuddy | grok | agy | cursor（本机 CLI 无头）| openai（任意 OpenAI 兼容接口）| none
     "auto_translate": True,      # 导入后自动开始翻译
-    "target": "zh",              # 译文语言，见 langs.py
+    "target": os.environ.get("EASYREAD_TARGET") or "zh",  # 译文语言，见 langs.py；环境变量只改默认值，设置里选的仍然优先
     "translation_instructions": "",
     "translation_prompt": None,
     "translate_figure_text": True,
@@ -52,6 +53,7 @@ DEFAULTS = {
     "openai": {"preset": "", "base_url": "", "api": "chat", "api_key": "", "model": "", "vision": False, "timeout": 600},
     # 阅读页右侧“问 AI”的模型名单和默认模型，见 chat_models.py
     "chat": copy.deepcopy(DEFAULT_CHAT),
+    "answer_prompts": {"templates": [], "default": "standard"},
 }
 
 def _merge(base: dict, over: dict) -> dict:
@@ -67,6 +69,10 @@ def is_first_run() -> bool:
 
 def _saved() -> dict:
     raw = read_json(CONFIG_PATH, {}) or {}
+    # 试用过文字替换不代表同意消耗生图额度。
+    images = raw.get("figure_images")
+    if isinstance(images, dict) and images.pop("inline", False):
+        images["enabled"] = False
     if raw.get("concurrency_v") != 2 and raw.get("concurrency") == 1:
         # 以前默认 1，而且切到本机 CLI 时设置页会强制改回 1，旧配置里的 1 多半不是自己选的：当成自动。
         # 存过一次之后带上 concurrency_v，再选 1 就是真的要一段一段译
@@ -89,10 +95,14 @@ def temp_library() -> bool:
     return bool(os.environ.get("EASYREAD_LIBRARY") or os.environ.get("COREAD_LIBRARY"))
 
 
+write_lock = RLock()
+
+
 def save(patch: dict) -> dict:
-    cfg = _merge(_merge(DEFAULTS, _saved()), patch)
-    write_json_atomic(CONFIG_PATH, cfg)
-    return load()
+    with write_lock:
+        cfg = _merge(_merge(DEFAULTS, _saved()), patch)
+        write_json_atomic(CONFIG_PATH, cfg)
+        return load()
 
 
 def with_key(o: dict, section: str = "openai") -> dict:

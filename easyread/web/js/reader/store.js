@@ -162,7 +162,7 @@
     if (embedded) {
       const d = JSON.parse(embedded.textContent);
       mode = "static";
-      Object.assign(S, { paper: d.paper, discussion: d.discussion || { entries: [] }, layout: d.layout || {}, images: d.images || {}, item: d.item || {}, chat: d.chat || null, demo: d.demo || null });
+      Object.assign(S, { paper: d.paper, web_snapshot: d.web_snapshot || "", discussion: d.discussion || { entries: [] }, layout: d.layout || {}, images: d.images || {}, item: d.item || {}, chat: d.chat || null, demo: d.demo || null });
       serverReader = d.reader || {};
       PR.pid = PR.pid || (S.paper.meta.source_sha256 || "paper").slice(0, 12);
     } else {
@@ -172,7 +172,7 @@
       const d = await r.json();
       PR.token = d.token;
       Object.assign(S, { paper: d.paper, discussion: d.discussion, layout: d.layout || {}, item: d.item || {}, job: d.job || {}, versions: d.versions, engine: d.engine,
-        figure_images_enabled: d.figure_images_enabled === true });
+        figure_provider: d.figure_provider, figure_text_enabled: d.figure_text_enabled === true, figure_images_enabled: d.figure_images_enabled === true });
       serverReader = d.reader || {};
     }
     const ov = (S.item || {}).meta_override || {};
@@ -185,13 +185,14 @@
     else statusIdle();
   };
 
-  PR.imageUrl = (rel) => (mode === "static" ? S.images[rel] || "" : "/p/" + PR.pid + "/" + rel);
+  PR.imageUrl = (rel) => ((S.paper?.meta || {}).source_type === "web" && /^https?:\/\//.test(rel) ? rel : mode === "static" ? S.images[rel] || "" : "/p/" + PR.pid + "/" + rel);
   PR.pdfUrl = (page) => (mode === "static" ? "" : "/p/" + PR.pid + "/source.pdf#page=" + page);
   PR.canAsk = () => mode === "server" && S.engine && S.engine !== "none";
 
   /* ---------- 轮询：翻译方追加讨论/译文、后台翻译进度、另一个标签页改了笔记 ---------- */
+  let pollingPaused = false;
   async function poll() {
-    if (mode !== "server" || document.hidden) return;
+    if (mode !== "server" || document.hidden || pollingPaused) return;
     let v;
     try {
       v = await (await fetch(base() + "/versions", { cache: "no-store" })).json();
@@ -200,9 +201,12 @@
       if (!outbox.length) setStatus("offline", PR.t("未连上本地服务（只读）"));
       return;
     }
+    if (pollingPaused) return;
     const changed = [];
     for (const name of ["paper", "discussion", "layout", "reader", "job"]) if (v[name] && v[name] !== S.versions[name]) changed.push(name);
     const imagesChanged = S.figure_images_enabled !== (v.figure_images_enabled === true);
+    S.figure_provider = v.figure_provider;
+    S.figure_text_enabled = v.figure_text_enabled === true;
     S.figure_images_enabled = v.figure_images_enabled === true;
     if (!changed.length) { if (imagesChanged) PR.emit("figure-images-setting"); return; }
     for (const name of changed) {
@@ -216,6 +220,11 @@
     if (imagesChanged) PR.emit("figure-images-setting");
   }
   PR.poll = poll;
+  PR.setPollingPaused = paused => {
+    if (pollingPaused === paused) return;
+    pollingPaused = paused;
+    if (!paused) void poll();
+  };
   PR.startPolling = function () {
     if (mode !== "server") return;
     setInterval(poll, 2500);

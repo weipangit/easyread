@@ -1,4 +1,4 @@
-const { app, BrowserWindow, crashReporter, dialog, Menu, shell, ipcMain } = require("electron");
+const { app, BrowserWindow, WebContentsView, crashReporter, dialog, Menu, shell, ipcMain, session } = require("electron");
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -11,6 +11,7 @@ const { registerUpdates } = require("./desktop-updates.cjs");
 const { registerExports } = require("./desktop-exports.cjs");
 const deepLink = require("./deep-link.cjs");
 const desktopTabs = require("./desktop-tabs.cjs");
+const interactiveReader = require("./interactive-reader.cjs");
 const dataDir = require("./data-dir.cjs");
 
 // 窗口缓存等放 %APPDATA%\EasyRead（默认会用 package.json 的 name，叫 easyread-desktop）。
@@ -196,6 +197,11 @@ function trustedWindow(event) {
   }
 }
 
+ipcMain.handle("easyread:window-zoom", (event, percent) => {
+  trustedWindow(event);
+  return desktopTabs.windowZoom(mainWindow, percent);
+});
+
 ipcMain.handle("easyread:pick-folder", async event => {
   trustedWindow(event);
   const result = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory", "createDirectory"] });
@@ -254,9 +260,10 @@ async function createWindow() {
     ...state.opts,
     minWidth: 960,
     minHeight: 680,
-    icon: path.join(__dirname, "assets", "icon.ico"),
+    icon: path.join(__dirname, "assets", process.platform === "linux" ? "icon.png" : "icon.ico"),
     show: false,
     webPreferences: {
+      zoomFactor: state.zoomFactor,
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.cjs"),
@@ -366,6 +373,7 @@ if (!app.requestSingleInstanceLock()) {
     openLink(deepLink.openPath(link));
   });
   app.whenReady().then(() => {
+    interactiveReader.register({ app, ipcMain, WebContentsView, session, trustedWindow, backendJson, getWindow: () => mainWindow });
     registerExports({ app, ipcMain, dialog, getWindow: () => mainWindow, trustedWindow });
     deepLink.register(app, process);
     registerUpdates({

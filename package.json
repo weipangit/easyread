@@ -1,8 +1,10 @@
 {
   "name": "easyread-desktop",
-  "version": "1.4.7",
+  "version": "1.5.4",
   "description": "EasyRead desktop application powered by Electron",
   "author": "Edwardxlai",
+  "homepage": "https://edwardxlai.github.io/easyread/",
+  "desktopName": "easyread.desktop",
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
@@ -25,10 +27,11 @@
     "@tiptap/markdown": "^3.32.0",
     "@tiptap/react": "^3.32.0",
     "@tiptap/starter-kit": "^3.32.0",
-    "electron": "^44.5.1",
+    "electron": "^45.5.0",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.3",
+    "markdown-it": "^14.3.3",
     "markmap-lib": "^0.18.12",
     "markmap-view": "^0.18.12",
     "react": "^18.3.1",
@@ -111,14 +114,22 @@
     },
     "afterSign": "scripts/mac_sign.cjs",
     "linux": {
-      "icon": "electron/assets/icon.png",
+      "icon": "electron/assets",
+      "syncDesktopName": true,
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
       "category": "Office"
+    },
+    "deb": {
+      "maintainer": "Edwardxlai <130557749+Edwardxlai@users.noreply.github.com>",
+      "publish": null,
+      "artifactName": "EasyRead-${version}.deb"
     }
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "parse5-sax-parser": "^8.0.1"
   }
 }

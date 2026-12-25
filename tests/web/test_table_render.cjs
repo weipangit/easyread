@@ -66,6 +66,18 @@ function render(blocks, options = {}) {
   return paperEl.innerHTML;
 }
 
+test("table body preserves nested row labels without indenting headings or numeric columns", () => {
+  const block = {id: "t1", type: "table", page: 1, head: [["Label", "N"]],
+    rows: [["排序", "N"], ["  按价格", "  10"], ["    升序", "8"], ["下一页", "3"]]};
+  const html = render([block]);
+  assert.match(html, /<td>排序<\/td>/);
+  assert.ok(html.includes("<td>\u00a0\u00a0按价格</td>"));
+  assert.ok(html.includes("<td>" + "\u00a0".repeat(4) + "升序</td>"));
+  assert.match(html, /<td>下一页<\/td>/);
+  assert.equal(block.rows[1][0], "  按价格");
+  assert.ok(!html.includes("\u00a0\u00a010"));
+});
+
 test("translated figures pair original and translation without OCR text; stale results fall back", () => {
   const b = {id: 'f1', type: 'figure', page: 1, src: 'original.webp', image_en: 'Input', image_zh: '入力',
     translated_image: {src: 'translated.webp', source: 'original.webp', target: 'ja', image_en: 'Input', image_zh: '入力'}};
@@ -84,14 +96,19 @@ test("translated figures pair original and translation without OCR text; stale r
   }
 });
 
-test('already translated documents offer image-only controls with progress and retries', () => {
+test('image jobs keep paper controls, progress and retries without buttons below figures', () => {
   const block = {id: 'f1', type: 'figure', page: 1, src: 'original.webp'};
   const html = render([block], {mode: 'server', figureImages: true});
   assert.match(html, /data-t="figure-images"/);
-  assert.match(html, /data-t="figure-image"/);
+  assert.doesNotMatch(html, /data-t="figure-image"|figure-image-actions/);
+  const translated = {...block, translated_image: {src: 'translated.svg', source: block.src, target: 'zh', image_en: '', image_zh: ''}};
+  const ready = render([translated], {mode: 'server', figureImages: true});
+  assert.match(ready, /data-translated-figure/);
+  assert.doesNotMatch(ready, /data-t="figure-image"|figure-image-actions/);
   assert.doesNotMatch(render([block]), /data-t="figure-image/);
   const running = render([block], {mode: 'server', figureImages: true, job: {type: 'figure-images', state: 'running', done: 1, total: 2, message: 'GENERATING'}});
-  assert.match(running, /data-t="figure-image" disabled/);
+  assert.match(running, /data-t="figure-images" disabled/);
+  assert.doesNotMatch(running, /data-t="figure-image"/);
   assert.match(running, /data-t="cancel-figure-images"/);
   assert.match(running, /GENERATING/);
   const failed = render([block], {mode: 'server', figureImages: true, job: {type: 'figure-images', state: 'partial', error: '<quota>', image_failed: {f1: 'quota'}}});
